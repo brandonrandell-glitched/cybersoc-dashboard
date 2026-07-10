@@ -1,0 +1,18 @@
+version: '3.8'
+
+services:
+  cybersoc:
+    build: .
+    ports:
+      - "${PORT:-8080}:8080"
+    environment:
+      - PORT=8080
+      - LOOKBACK_DAYS=${LOOKBACK_DAYS:-7}
+      - RANSOMWARE_API_KEY=${RANSOMWARE_API_KEY:-}
+    volumes:
+      - cybersoc-data:/app/data
+      - ./config.json:/app/config.json
+    restart: unless-stopped
+
+volumes:
+  cybersoc-data:

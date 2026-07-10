@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CyberSOC Dashboard — Threat Intelligence Operations Center</title>
+    <meta name="description" content="Real-time cybersecurity threat intelligence dashboard with CVE tracking, EPSS scoring, CISA KEV alerts, and Canada-specific exposure analysis.">
+    <meta name="theme-color" content="#0a0e17">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <link rel="icon" href="favicon.svg" type="image/svg+xml">
+    <link rel="manifest" href="manifest.json">
+    <link rel="stylesheet" href="style.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+</head>
+<body>
+
+<!-- ─── Header ─── -->
+<header class="header">
+    <div class="header-left">
+        <div class="header-logo"><span class="logo-shield">🛡️</span> CYBERSOC DASHBOARD</div>
+        <div class="live-indicator">
+            <span class="live-dot"></span>
+            <span>LIVE</span>
+        </div>
+    </div>
+    <div class="header-center">
+        <button class="nav-tab active" data-view="dashboard" onclick="switchView(this)">📊 Dashboard</button>
+        <button class="nav-tab" data-view="briefing" onclick="switchView(this)">📋 Briefing</button>
+        <button class="nav-tab" data-view="education" onclick="switchView(this)">🎓 Education</button>
+        <button class="nav-tab" data-view="content" onclick="switchView(this)">📄 Content</button>
+        <button class="nav-tab" data-view="settings" onclick="switchView(this)">⚙️ Settings</button>
+    </div>
+    <div class="header-right">
+        <div class="data-freshness" id="data-freshness" title="Data age">
+            <span class="freshness-dot"></span>
+            <span id="last-updated">Last updated: —</span>
+        </div>
+        <div class="header-clock" id="clock"></div>
+        <button class="btn btn-accent" id="refresh-btn" onclick="refreshData()">⟳ Refresh</button>
+    </div>
+</header>
+
+<!-- ─── Mobile Nav Toggle ─── -->
+<button class="mobile-nav-toggle" id="mobile-nav-toggle" onclick="toggleMobileNav()">☰</button>
+
+<!-- ════════════════════════════════════════ -->
+<!-- VIEW 1: MAIN DASHBOARD                  -->
+<!-- ════════════════════════════════════════ -->
+<div id="view-dashboard" class="view active">
+
+<!-- Search & Filters -->
+<div class="filters-bar">
+    <div class="search-box">
+        <input type="text" id="search-input" placeholder="Search CVE ID, vendor, product, keyword..." oninput="applyFilters()">
+    </div>
+    <div class="filter-group">
+        <button class="filter-chip severity-critical active" data-severity="critical" onclick="toggleFilter(this)">🔴 Critical</button>
+        <button class="filter-chip severity-high active" data-severity="high" onclick="toggleFilter(this)">🟠 High</button>
+        <button class="filter-chip severity-medium active" data-severity="medium" onclick="toggleFilter(this)">🟡 Medium</button>
+        <button class="filter-chip severity-low active" data-severity="low" onclick="toggleFilter(this)">🟢 Low</button>
+    </div>
+    <div class="filter-group">
+        <button class="filter-chip" data-filter="kev" onclick="toggleFilter(this)">🎯 KEV Only</button>
+        <button class="filter-chip" data-filter="stack" onclick="toggleFilter(this)">⚠️ My Stack</button>
+        <button class="filter-chip" data-filter="canada" onclick="toggleFilter(this)">🇨🇦 Canada</button>
+    </div>
+    <div class="time-range" id="time-range">
+        <button data-days="1" onclick="setTimeRange(this)">24h</button>
+        <button data-days="7" onclick="setTimeRange(this)">7d</button>
+        <button data-days="30" onclick="setTimeRange(this)">30d</button>
+        <button class="active" data-days="0" onclick="setTimeRange(this)">All</button>
+    </div>
+    <div class="export-group">
+        <button class="btn btn-sm" onclick="exportCSV()" title="Export filtered CVEs as CSV">📥 CSV</button>
+        <button class="btn btn-sm" onclick="exportJSON()" title="Export full threat data as JSON">📥 JSON</button>
+    </div>
+</div>
+
+<!-- KPI Stats Row -->
+<div class="kpi-row">
+    <div class="kpi-card" style="--kpi-color: var(--accent)">
+        <div class="kpi-icon">📊</div>
+        <div class="kpi-value" id="kpi-total">—</div>
+        <div class="kpi-label">Total CVEs</div>
+    </div>
+    <div class="kpi-card" style="--kpi-color: var(--critical)">
+        <div class="kpi-icon">🔴</div>
+        <div class="kpi-value" id="kpi-critical">—</div>
+        <div class="kpi-label">Critical</div>
+    </div>
+    <div class="kpi-card" style="--kpi-color: var(--kev-badge)">
+        <div class="kpi-icon">🎯</div>
+        <div class="kpi-value" id="kpi-kev">—</div>
+        <div class="kpi-label">Actively Exploited</div>
+    </div>
+    <div class="kpi-card" style="--kpi-color: var(--stack-match)">
+        <div class="kpi-icon">⚠️</div>
+        <div class="kpi-value" id="kpi-stack">—</div>
+        <div class="kpi-label">Affects Your Stack</div>
+    </div>
+    <div class="kpi-card" style="--kpi-color: var(--epss-high)">
+        <div class="kpi-icon">📈</div>
+        <div class="kpi-value" id="kpi-high-epss">—</div>
+        <div class="kpi-label">High Exploit Prob.</div>
+    </div>
+    <div class="kpi-card" style="--kpi-color: var(--canada)">
+        <div class="kpi-icon">🇨🇦</div>
+        <div class="kpi-value" id="kpi-canada">—</div>
+        <div class="kpi-label">Canada Sectors Hit</div>
+    </div>
+</div>
+
+<!-- Dashboard Grid -->
+<main class="dashboard">
+
+    <!-- LEFT: Threat Gauge -->
+    <section class="card threat-gauge anim-card" style="--delay:0">
+        <div class="card-header">
+            <span>THREAT LEVEL</span>
+            <span class="glossary-term">
+                <span class="badge badge-critical" style="font-size: 9px">?</span>
+                <div class="tooltip">
+                    <div class="tooltip-title">Threat Score (0-100)</div>
+                    <div class="tooltip-def">Composite score based on: critical CVE count (×3), actively exploited KEVs (×5), and high EPSS exploit probability scores (×2).</div>
+                    <div class="tooltip-tip">💡 0-25 = Low, 26-50 = Elevated, 51-75 = High, 76-100 = Critical</div>
+                </div>
+            </span>
+        </div>
+        <div class="gauge-container" id="gauge-container">
+            <div class="gauge-arc">
+                <svg viewBox="0 0 180 100">
+                    <path d="M 10 90 A 80 80 0 0 1 170 90" fill="none" stroke="rgba(255,255,255,0.05)" stroke-width="12" stroke-linecap="round"/>
+                    <path id="gauge-fill" d="M 10 90 A 80 80 0 0 1 170 90" fill="none" stroke="var(--low)" stroke-width="12" stroke-linecap="round" stroke-dasharray="0 251" style="transition: all 1s ease-out"/>
+                </svg>
+            </div>
+            <div class="gauge-score" id="gauge-score">—</div>
+            <div class="gauge-label low" id="gauge-label">LOADING</div>
+            <div class="gauge-reason" id="gauge-reason">Connecting to data sources...</div>
+            <div class="severity-breakdown" id="severity-breakdown">
+                <div class="severity-item">
+                    <div class="severity-count" style="color:var(--critical)" id="count-critical">—</div>
+                    <div class="severity-label">Critical</div>
+                </div>
+                <div class="severity-item">
+                    <div class="severity-count" style="color:var(--high)" id="count-high">—</div>
+                    <div class="severity-label">High</div>
+                </div>
+                <div class="severity-item">
+                    <div class="severity-count" style="color:var(--medium)" id="count-medium">—</div>
+                    <div class="severity-label">Medium</div>
+                </div>
+                <div class="severity-item">
+                    <div class="severity-count" style="color:var(--low)" id="count-low">—</div>
+                    <div class="severity-label">Low</div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- LEFT: Charts Panel -->
+    <section class="card charts-panel anim-card" style="--delay:1">
+        <div class="card-header"><span>📊 ANALYTICS</span></div>
+        <div class="charts-grid">
+            <div class="chart-container">
+                <div class="chart-title">Severity Distribution</div>
+                <canvas id="chart-severity" width="200" height="200"></canvas>
+            </div>
+            <div class="chart-container">
+                <div class="chart-title">ATT&CK Tactics</div>
+                <canvas id="chart-attack" width="200" height="200"></canvas>
+            </div>
+            <div class="chart-container chart-wide">
+                <div class="chart-title">EPSS Distribution</div>
+                <canvas id="chart-epss" width="400" height="150"></canvas>
+            </div>
+            <div class="chart-container chart-wide">
+                <div class="chart-title">CVE Timeline (by publish date)</div>
+                <canvas id="chart-timeline" width="400" height="120"></canvas>
+            </div>
+        </div>
+    </section>
+
+    <!-- LEFT: Canada Exposure -->
+    <section class="card canada-panel anim-card" style="--delay:2">
+        <div class="card-header">
+            <span>🇨🇦 CANADA EXPOSURE</span>
+        </div>
+        <div id="canada-sectors"></div>
+        <div class="card-header" style="margin-top: 8px;">
+            <span>🔒 RANSOMWARE ACTIVITY</span>
+        </div>
+        <div id="ransomware-list" style="max-height: 200px; overflow-y: auto;"></div>
+    </section>
+
+    <!-- CENTER: CVE Table -->
+    <section class="card cve-table-container anim-card" style="--delay:1">
+        <div class="card-header">
+            <span>📊 VULNERABILITY TABLE</span>
+            <span id="cve-count" style="font-size:11px;color:var(--text-muted)"></span>
+        </div>
+        <div class="tab-bar">
+            <button class="tab active" data-tab="all" onclick="switchTab(this)">All CVEs</button>
+            <button class="tab" data-tab="watchlist" onclick="switchTab(this)">⭐ Watchlist</button>
+        </div>
+        <div class="cve-table-scroll">
+            <table>
+                <thead>
+                    <tr>
+                        <th onclick="sortTable('id')">CVE ID</th>
+                        <th onclick="sortTable('cvss_score')" class="sorted">CVSS ▼</th>
+                        <th onclick="sortTable('epss_score')">
+                            <span class="glossary-term">EPSS
+                                <div class="tooltip"><div class="tooltip-title">EPSS — Exploit Prediction</div><div class="tooltip-def">Probability of exploitation in the next 30 days. Higher = patch first.</div><div class="tooltip-tip">💡 More useful than CVSS for prioritization — it predicts real-world exploitation.</div></div>
+                            </span>
+                        </th>
+                        <th onclick="sortTable('threat_score')">Score</th>
+                        <th>Product</th>
+                        <th>Flags</th>
+                        <th>⭐</th>
+                    </tr>
+                </thead>
+                <tbody id="cve-tbody"></tbody>
+            </table>
+        </div>
+    </section>
+
+    <!-- RIGHT: News + Detail -->
+    <div class="right-panel">
+        <section class="card news-panel anim-card" style="--delay:2">
+            <div class="card-header"><span>📰 THREAT FEED</span></div>
+            <div id="news-list"></div>
+        </section>
+        <section class="card detail-panel anim-card" style="--delay:3" id="detail-panel">
+            <div class="card-header">
+                <span>📋 CVE DETAIL</span>
+                <span id="detail-cve-id" style="font-family:var(--font-mono);color:var(--accent)"></span>
+            </div>
+            <div id="detail-content">
+                <div class="empty-state">Click a CVE to view details, remediation steps, and organizational responses.<br><br>💡 Hover over any CVE row for a quick info bubble.</div>
+            </div>
+        </section>
+    </div>
+
+</main>
+</div>
+
+<!-- ════════════════════════════════════════ -->
+<!-- VIEW 2: THREAT BRIEFING                 -->
+<!-- ════════════════════════════════════════ -->
+<div id="view-briefing" class="view">
+    <div class="briefing-container" id="briefing-container">
+        <div class="loading"><span class="spinner"></span> Loading briefing...</div>
+    </div>
+</div>
+
+<!-- ════════════════════════════════════════ -->
+<!-- VIEW 3: EDUCATION CENTER                -->
+<!-- ════════════════════════════════════════ -->
+<div id="view-education" class="view">
+    <div class="education-container" id="education-container">
+        <div class="empty-state" style="padding:60px">
+            <div style="font-size:48px;margin-bottom:16px">🎓</div>
+            <h2 style="margin-bottom:8px;color:var(--text-primary)">Education Center</h2>
+            <p style="color:var(--text-secondary)">Click "Learn More" on any CVE from the dashboard to deep-dive into what it is, why it matters, how attackers exploit it, and how to defend against it.</p>
+        </div>
+    </div>
+</div>
+
+<!-- ════════════════════════════════════════ -->
+<!-- VIEW 4: CONTENT GENERATOR               -->
+<!-- ════════════════════════════════════════ -->
+<div id="view-content" class="view">
+    <div class="content-generator" id="content-generator">
+        <div class="content-header">
+            <h2>📄 Content Generator</h2>
+            <p class="text-muted">Generate industry-insider level threat intelligence reports to share with your network.</p>
+        </div>
+        <div class="content-options">
+            <div class="content-card" onclick="generateContent('executive-brief')">
+                <div class="content-card-icon">📋</div>
+                <h3>Executive Threat Brief</h3>
+                <p>High-level overview for leadership. Plain English, severity summaries, key recommendations.</p>
+                <span class="badge badge-low">PDF Ready</span>
+            </div>
+            <div class="content-card" onclick="generateContent('sector-report')">
+                <div class="content-card-icon">🇨🇦</div>
+                <h3>Canada Sector Impact Report</h3>
+                <p>Detailed analysis of how current threats affect Canada's critical infrastructure sectors.</p>
+                <span class="badge badge-low">PDF Ready</span>
+            </div>
+            <div class="content-card" onclick="generateContent('ransomware-intel')">
+                <div class="content-card-icon">🔒</div>
+                <h3>Ransomware Intelligence Summary</h3>
+                <p>Active ransomware groups, recent victims, Canadian exposure, and defensive strategies.</p>
+                <span class="badge badge-low">PDF Ready</span>
+            </div>
+            <div class="content-card" onclick="generateContent('defensive-playbook')">
+                <div class="content-card-icon">🛡️</div>
+                <h3>Defensive Playbook</h3>
+                <p>Actionable playbook with patches, fixes, and configuration changes for current threats.</p>
+                <span class="badge badge-low">PDF Ready</span>
+            </div>
+            <div class="content-card" onclick="generateContent('weekly-digest')">
+                <div class="content-card-icon">📰</div>
+                <h3>Weekly Threat Digest</h3>
+                <p>Newsletter-style summary of the week's most important security events and CVEs.</p>
+                <span class="badge badge-low">PDF Ready</span>
+            </div>
+            <div class="content-card" onclick="generateContent('cve-deep-dive')">
+                <div class="content-card-icon">🔍</div>
+                <h3>CVE Deep Dive</h3>
+                <p>Technical analysis of a specific CVE — impact, exploit methods, remediation, and customer guidance.</p>
+                <span class="badge badge-low">PDF Ready</span>
+            </div>
+        </div>
+        <div id="content-output" style="display:none"></div>
+    </div>
+</div>
+
+<!-- ════════════════════════════════════════ -->
+<!-- VIEW 5: SETTINGS                        -->
+<!-- ════════════════════════════════════════ -->
+<div id="view-settings" class="view">
+    <div class="settings-container" id="settings-container">
+        <div class="settings-header">
+            <h2>⚙️ Settings & Configuration</h2>
+            <p class="text-muted">Customize your CyberSOC Dashboard to monitor what matters to you.</p>
+        </div>
+
+        <div class="settings-grid">
+            <!-- Tech Stack -->
+            <div class="settings-card">
+                <div class="settings-card-header">
+                    <h3>🖥️ Technology Stack</h3>
+                    <p>Products and vendors in your environment. CVEs affecting these will be flagged "MY STACK".</p>
+                </div>
+                <div class="settings-card-body">
+                    <div class="tag-input-container" id="stack-tags"></div>
+                    <div class="tag-input-row">
+                        <input type="text" id="stack-input" class="settings-input" placeholder="Add vendor or product (e.g. nginx, postgresql)..." onkeydown="if(event.key==='Enter'){addStackTag();event.preventDefault()}">
+                        <button class="btn btn-sm" onclick="addStackTag()">+ Add</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Sectors of Interest -->
+            <div class="settings-card">
+                <div class="settings-card-header">
+                    <h3>🇨🇦 Sectors of Interest</h3>
+                    <p>Canadian critical infrastructure sectors to monitor for exposure.</p>
+                </div>
+                <div class="settings-card-body">
+                    <div class="sector-checkboxes" id="sector-checkboxes">
+                        <label class="checkbox-label"><input type="checkbox" value="energy" checked> ⚡ Energy & Utilities</label>
+                        <label class="checkbox-label"><input type="checkbox" value="healthcare" checked> 🏥 Healthcare</label>
+                        <label class="checkbox-label"><input type="checkbox" value="finance" checked> 💰 Finance</label>
+                        <label class="checkbox-label"><input type="checkbox" value="transportation" checked> 🚂 Transportation</label>
+                        <label class="checkbox-label"><input type="checkbox" value="water" checked> 💧 Water Systems</label>
+                        <label class="checkbox-label"><input type="checkbox" value="manufacturing" checked> 🏭 Manufacturing</label>
+                    </div>
+                </div>
+            </div>
+
+            <!-- API Keys -->
+            <div class="settings-card">
+                <div class="settings-card-header">
+                    <h3>🔑 API Keys</h3>
+                    <p>Optional API keys for enhanced data access.</p>
+                </div>
+                <div class="settings-card-body">
+                    <div class="settings-field">
+                        <label>Ransomware.live API Key</label>
+                        <input type="password" id="ransomware-key" class="settings-input" placeholder="Enter API key (optional)...">
+                        <span class="settings-hint">Provides expanded ransomware campaign data. Dashboard works without this.</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Data & Refresh -->
+            <div class="settings-card">
+                <div class="settings-card-header">
+                    <h3>🔄 Data & Refresh</h3>
+                    <p>Control data collection and auto-refresh behavior.</p>
+                </div>
+                <div class="settings-card-body">
+                    <div class="settings-field">
+                        <label>Auto-Refresh Interval</label>
+                        <select id="refresh-interval" class="settings-select">
+                            <option value="0">Manual only</option>
+                            <option value="300000" selected>5 minutes</option>
+                            <option value="600000">10 minutes</option>
+                            <option value="1800000">30 minutes</option>
+                        </select>
+                    </div>
+                    <div class="settings-field">
+                        <label>Default Lookback Period</label>
+                        <select id="lookback-days" class="settings-select">
+                            <option value="1">1 day</option>
+                            <option value="7" selected>7 days</option>
+                            <option value="14">14 days</option>
+                            <option value="30">30 days</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Import/Export -->
+            <div class="settings-card">
+                <div class="settings-card-header">
+                    <h3>💾 Import / Export Configuration</h3>
+                    <p>Backup or share your dashboard configuration.</p>
+                </div>
+                <div class="settings-card-body">
+                    <div style="display:flex;gap:8px">
+                        <button class="btn" onclick="exportConfig()">📤 Export Config</button>
+                        <button class="btn" onclick="document.getElementById('config-import').click()">📥 Import Config</button>
+                        <input type="file" id="config-import" style="display:none" accept=".json" onchange="importConfig(event)">
+                    </div>
+                </div>
+            </div>
+
+            <!-- Keyboard Shortcuts -->
+            <div class="settings-card">
+                <div class="settings-card-header">
+                    <h3>⌨️ Keyboard Shortcuts</h3>
+                    <p>Navigate faster with keyboard shortcuts.</p>
+                </div>
+                <div class="settings-card-body">
+                    <div class="shortcut-list">
+                        <div class="shortcut-row"><kbd>?</kbd><span>Show keyboard shortcuts</span></div>
+                        <div class="shortcut-row"><kbd>1</kbd>–<kbd>5</kbd><span>Switch between views</span></div>
+                        <div class="shortcut-row"><kbd>/</kbd><span>Focus search bar</span></div>
+                        <div class="shortcut-row"><kbd>R</kbd><span>Refresh data</span></div>
+                        <div class="shortcut-row"><kbd>Esc</kbd><span>Close detail panel / modal</span></div>
+                        <div class="shortcut-row"><kbd>E</kbd><span>Export CSV</span></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="settings-actions">
+            <button class="btn btn-accent btn-lg" onclick="saveSettings()">💾 Save Settings</button>
+            <button class="btn btn-lg" onclick="resetSettings()">🔄 Reset to Defaults</button>
+        </div>
+    </div>
+</div>
+
+<!-- ─── Info Hover Bubble (positioned dynamically) ─── -->
+<div id="hover-bubble" class="hover-bubble" style="display:none">
+    <div id="hover-bubble-content"></div>
+</div>
+
+<!-- ─── Keyboard Shortcuts Modal ─── -->
+<div id="shortcuts-modal" class="modal-overlay" style="display:none" onclick="if(event.target===this)closeShortcutsModal()">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h3>⌨️ Keyboard Shortcuts</h3>
+            <button class="btn btn-sm" onclick="closeShortcutsModal()">✕</button>
+        </div>
+        <div class="modal-body">
+            <div class="shortcut-list">
+                <div class="shortcut-row"><kbd>?</kbd><span>Toggle this modal</span></div>
+                <div class="shortcut-row"><kbd>1</kbd><span>Dashboard view</span></div>
+                <div class="shortcut-row"><kbd>2</kbd><span>Threat Briefing view</span></div>
+                <div class="shortcut-row"><kbd>3</kbd><span>Education Center</span></div>
+                <div class="shortcut-row"><kbd>4</kbd><span>Content Generator</span></div>
+                <div class="shortcut-row"><kbd>5</kbd><span>Settings</span></div>
+                <div class="shortcut-row"><kbd>/</kbd><span>Focus search bar</span></div>
+                <div class="shortcut-row"><kbd>R</kbd><span>Refresh data</span></div>
+                <div class="shortcut-row"><kbd>E</kbd><span>Export filtered CVEs as CSV</span></div>
+                <div class="shortcut-row"><kbd>Esc</kbd><span>Close modal / deselect</span></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ─── Toast Container ─── -->
+<div id="toast-container" class="toast-container"></div>
+
+<script src="dashboard.js"></script>
+</body>
+</html>

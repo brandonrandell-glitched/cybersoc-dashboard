@@ -1,0 +1,16 @@
+{
+  "name": "CyberSOC Dashboard",
+  "short_name": "CyberSOC",
+  "description": "Real-time cybersecurity threat intelligence dashboard with CVE tracking, EPSS scoring, CISA KEV alerts, and Canada-specific exposure analysis.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0a0e17",
+  "theme_color": "#3b82f6",
+  "icons": [
+    {
+      "src": "favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
